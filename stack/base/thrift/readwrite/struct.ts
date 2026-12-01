@@ -2,12 +2,14 @@
  * struct.ts — LINETypes → thrift NestedArray 変換テーブル (手書き)
  *
  * LINE の thrift IDL はこのリポジトリに存在せず、フィールド ID と wire 型の
- * 正本はこのファイル自身である。`@vyline/line-types` は TypeScript の型だけ
- * で thrift のメタデータを持たないため codegen は成立しない (生成元がない)。
- * 代わりに型システムがフィールド名の同期を強制する: 各関数は
- * `PartialDeep<LINETypes.X>` を受け取るので、line-types 側でフィールドが
- * 改名・削除されると typecheck が落ちる。手動同期が必要なのは field id と
- * wire type のみで、LINE Desktop の観測で更新する。
+ * 正本はこのファイル自身である。`@vyline/line-types/thrift` には fid / 型 /
+ * 参照型名のメタデータがあるため codegen は原理上可能だが、このファイルには
+ * 条件つき emit・enum 名解決・既定値などの手書きの特例が多く、生成器の
+ * 検証自体が別プロジェクトになるため、現状は手書きを維持する。型システムが
+ * フィールド名の同期を強制する: 各関数は `PartialDeep<LINETypes.X>` を
+ * 受け取るので、line-types 側でフィールドが改名・削除されると typecheck が
+ * 落ちる。手動同期が必要なのは field id と wire type のみで、LINE Desktop
+ * の観測で更新する。
  *
  * 関数は 3 系統:
  *   - `SomeStruct(param)` … struct 変換。`[ftype, fid, value]` の配列を返す。
