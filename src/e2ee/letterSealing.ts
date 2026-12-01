@@ -321,6 +321,12 @@ export interface LetterSealingEnvelope {
  * DM 宛は毎回サーバーへ negotiateE2EEPublicKey する (相手の最新公開鍵を得るため、
  * これは公式クライアントも毎回行う正規の手順)。グループ/ルーム宛は Vyline 自前の
  * by-id 共有鍵キャッシュ (login/groupE2EE.ts) から解決する。
+ *
+ * DM では相手向けタプルに加えて、送信者の自分の他端末向けコピーを 5 要素タプルとして
+ * chunks へ連結する (receiverKeyId = 自分の他登録 keyId, shared = sender_priv x
+ * その端末の公開鍵)。これを付けないと送信者の他端末 (例: iPhone の公式アプリ) は
+ * 復号できるタプルを持たず「このメッセージは、利用していた端末から移行されなかった
+ * ため表示できません」と表示される。
  */
 export async function encryptLetterSealingMessage(
   client: AnyClient,
@@ -372,9 +378,34 @@ export async function encryptLetterSealingMessage(
   const gcmKey = sha256Concat(sharedSecret, salt, "Key");
   const aad = generateAAD(to, from, senderKeyId, receiverKeyId, specVersion, contentType);
   const nonce = randomBytes(12);
-  const encData = aesGcmEncrypt(Buffer.from(JSON.stringify(payload)), gcmKey, nonce, aad);
+  const payloadBuf = Buffer.from(JSON.stringify(payload));
+  const encData = aesGcmEncrypt(payloadBuf, gcmKey, nonce, aad);
 
   const chunks = [salt, encData, nonce, getIntBytes(senderKeyId), getIntBytes(receiverKeyId)];
+
+  if (!isGroupLike) {
+    // 送信者の他端末向けコピー: 自分の登録済み公開鍵それぞれへ同じペイロードを暗号化する
+    // (グループは共有鍵に鍵IDが紐づくため対象外 — 自端末側は group priv + sender pub で復号済み)
+    try {
+      const ownKeys = (await asBase(client).talk.getE2EEPublicKeys()) ?? [];
+      for (const k of ownKeys) {
+        const kid = Number((k as { keyId?: number }).keyId);
+        const raw = (k as unknown as { keyData?: string | Uint8Array }).keyData;
+        if (!Number.isFinite(kid) || kid === senderKeyId || !raw) continue;
+        const devicePub = typeof raw === "string" ? Buffer.from(raw, "base64") : Buffer.from(raw);
+        const selfSalt = randomBytes(16);
+        const selfSecret = generateSharedSecret(privKey, devicePub);
+        const selfGcmKey = sha256Concat(selfSecret, selfSalt, "Key");
+        const selfNonce = randomBytes(12);
+        const selfAad = generateAAD(to, from, senderKeyId, kid, specVersion, contentType);
+        const selfEnc = aesGcmEncrypt(payloadBuf, selfGcmKey, selfNonce, selfAad);
+        chunks.push(selfSalt, selfEnc, selfNonce, getIntBytes(senderKeyId), getIntBytes(kid));
+      }
+    } catch (err) {
+      // 他端末向けコピーの失敗は送信自体を止めない（後方互換）
+      asBase(client).log("vyline:e2ee", { phase: "self-copy-skip", to, error: String(err) });
+    }
+  }
 
   return {
     chunks,
@@ -431,15 +462,27 @@ export async function decryptLetterSealingMessage(
 ): Promise<LetterSealingDecryptResult> {
   const base = asBase(client);
   const { from, isSelf } = params;
-  const chunks = params.chunks.map((c) => normalizeChunk(c));
-  const [salt, message, nonce, senderKeyIdBuf, receiverKeyIdBuf] = chunks;
-  if (!salt || !message || !nonce || !senderKeyIdBuf || !receiverKeyIdBuf) {
-    throw new Error("invalid Letter Sealing chunks (expected 5 elements)");
+  const normalized = params.chunks.map((c) => normalizeChunk(c));
+  // chunks は 5 要素タプル (salt, encData, nonce, senderKeyId, receiverKeyId) の連結。
+  // DM は相手向け + 送信者の他端末向けコピーが複数連なることがある。
+  const tuples: Buffer[][] = [];
+  for (let i = 0; i + 5 <= normalized.length; i += 5) {
+    tuples.push(normalized.slice(i, i + 5) as Buffer[]);
   }
-  const senderKeyId = byte2int(senderKeyIdBuf);
-  const receiverKeyId = byte2int(receiverKeyIdBuf);
+  if (tuples.length === 0 || normalized.length % 5 !== 0) {
+    throw new Error("invalid Letter Sealing chunks (expected 5-element tuples)");
+  }
   const specVersion = params.specVersion ?? 2;
   const contentType = params.contentType ?? 0;
+  const myMid = base.profile?.mid ?? "";
+  const firstTuple = tuples[0] as [Buffer, Buffer, Buffer, Buffer, Buffer];
+  const firstSenderKeyId = byte2int(firstTuple[3]);
+  const firstReceiverKeyId = byte2int(firstTuple[4]);
+  let localsCache: SelfKeyData[] | null = null;
+  const getLocals = async () => {
+    if (!localsCache) localsCache = await listLocalSelfKeyMaterials(client);
+    return localsCache;
+  };
 
   const toCandidates = [
     ...new Set(
@@ -449,92 +492,113 @@ export async function decryptLetterSealingMessage(
 
   for (const to of toCandidates) {
     const isGroupLike = to.startsWith("c") || to.startsWith("r");
-    try {
-      if (isGroupLike) {
-        const group = await loadGroupKey(client, to, receiverKeyId);
-        if (!group) continue;
-        const privKey = Buffer.from(group.privKey, "base64");
-        let peerPubKey: Buffer;
-        if (isSelf) {
-          const myMid = base.profile?.mid ?? "";
-          const selfKey =
-            (await getSelfKeyByKeyId(client, senderKeyId)) ??
-            (await getSelfKeyByMid(client, myMid));
-          if (!selfKey) continue;
-          peerPubKey = Buffer.from(selfKey.pubKey, "base64");
-        } else {
-          peerPubKey = await resolvePeerPubKeyForUser(client, from, senderKeyId);
-        }
-        const sharedSecret = generateSharedSecret(privKey, peerPubKey);
-        const gcmKey = sha256Concat(sharedSecret, salt, "Key");
-        const aad = generateAAD(to, from, senderKeyId, receiverKeyId, specVersion, contentType);
-        const json = tryGcmDecryptJson(message, gcmKey, nonce, aad);
-        if (json) return { json };
-        continue;
-      }
-
-      // ── DM ──
-      const selfKeyId = isSelf ? senderKeyId : receiverKeyId;
-      const peerMid = isSelf ? to : from;
-      const peerKeyId = isSelf ? receiverKeyId : senderKeyId;
-
-      const exact = await getSelfKeyByKeyId(client, selfKeyId);
-      if (!exact?.privKey) {
-        const locals = await listLocalSelfKeyMaterials(client);
-        const have = locals.map((k) => k.keyId).sort((a, b) => a - b);
-        throw new Error(
-          `missing self privKey keyId=${selfKeyId} for DM decrypt (have=[${have.join(",")}]) — re-extract desktop-e2ee-keys.json from running LINE.exe`,
-        );
-      }
-      const selfKeys: SelfKeyData[] = [exact];
-      // exact が GCM 失敗したときだけ他鍵を試す（通常は exact で足りる）
-      const locals = await listLocalSelfKeyMaterials(client);
-      for (const k of locals) {
-        if (!selfKeys.some((s) => s.keyId === k.keyId)) selfKeys.push(k);
-      }
-
-      let peerPubKey: Buffer | null = null;
-      let peerErr: unknown;
-      for (const skipCache of [false, true]) {
-        try {
-          peerPubKey = await resolvePeerPubKeyForUser(client, peerMid, peerKeyId, { skipCache });
-          break;
-        } catch (err) {
-          peerErr = err;
-        }
-      }
-      if (!peerPubKey) {
-        throw peerErr instanceof Error
-          ? peerErr
-          : new Error(`missing peer pubKey ${peerKeyId} for ${peerMid}`);
-      }
-
-      for (const selfKey of selfKeys) {
-        const privKey = Buffer.from(selfKey.privKey, "base64");
-        const sharedSecret = generateSharedSecret(privKey, peerPubKey);
-        const gcmKey = sha256Concat(sharedSecret, salt, "Key");
-        const aad = generateAAD(to, from, senderKeyId, receiverKeyId, specVersion, contentType);
-        const json = tryGcmDecryptJson(message, gcmKey, nonce, aad);
-        if (json) {
-          if (selfKey.keyId !== selfKeyId) {
-            base.log("vyline:e2ee", {
-              phase: "dm-decrypt-fallback-self-key",
-              expectedSelfKeyId: selfKeyId,
-              usedSelfKeyId: selfKey.keyId,
-              to,
-              from,
-            });
+    for (const tuple of tuples) {
+      const [salt, message, nonce, senderKeyIdBuf, receiverKeyIdBuf] = tuple as [
+        Buffer,
+        Buffer,
+        Buffer,
+        Buffer,
+        Buffer,
+      ];
+      const senderKeyId = byte2int(senderKeyIdBuf);
+      const receiverKeyId = byte2int(receiverKeyIdBuf);
+      try {
+        if (isGroupLike) {
+          const group = await loadGroupKey(client, to, receiverKeyId);
+          if (!group) continue;
+          const privKey = Buffer.from(group.privKey, "base64");
+          let peerPubKey: Buffer;
+          if (isSelf) {
+            const selfKey =
+              (await getSelfKeyByKeyId(client, senderKeyId)) ??
+              (await getSelfKeyByMid(client, myMid));
+            if (!selfKey) continue;
+            peerPubKey = Buffer.from(selfKey.pubKey, "base64");
+          } else {
+            peerPubKey = await resolvePeerPubKeyForUser(client, from, senderKeyId);
           }
-          return { json };
+          const sharedSecret = generateSharedSecret(privKey, peerPubKey);
+          const gcmKey = sha256Concat(sharedSecret, salt, "Key");
+          const aad = generateAAD(to, from, senderKeyId, receiverKeyId, specVersion, contentType);
+          const json = tryGcmDecryptJson(message, gcmKey, nonce, aad);
+          if (json) return { json };
+          continue;
         }
+
+        // ── DM ──
+        const interpretations = isSelf
+          ? [
+              // 送信端末自身: 相手向けタプルを送信秘密鍵 + 相手公開鍵で復号
+              { selfKeyId: senderKeyId, peerMid: to, peerKeyId: receiverKeyId },
+              // 自分の他端末向けコピー: この端末の秘密鍵 + 送信端末の自分公開鍵で復号
+              ...(myMid
+                ? [{ selfKeyId: receiverKeyId, peerMid: myMid, peerKeyId: senderKeyId }]
+                : []),
+            ]
+          : [{ selfKeyId: receiverKeyId, peerMid: from, peerKeyId: senderKeyId }];
+
+        for (const interp of interpretations) {
+          const exact = await getSelfKeyByKeyId(client, interp.selfKeyId);
+          const selfKeys: SelfKeyData[] = [];
+          if (exact?.privKey) selfKeys.push(exact);
+          for (const k of await getLocals()) {
+            if (!selfKeys.some((s) => s.keyId === k.keyId)) selfKeys.push(k);
+          }
+          if (!selfKeys.length) continue;
+
+          let peerPubKey: Buffer | null = null;
+          if (interp.peerMid === myMid) {
+            // 自分宛コピーのピア公開鍵は自分の鍵。ローカルの SelfKeyData を優先する
+            const ownPeer = await getSelfKeyByKeyId(client, interp.peerKeyId);
+            if (ownPeer?.pubKey) peerPubKey = Buffer.from(ownPeer.pubKey, "base64");
+          }
+          if (!peerPubKey) {
+            for (const skipCache of [false, true]) {
+              try {
+                peerPubKey = await resolvePeerPubKeyForUser(
+                  client,
+                  interp.peerMid,
+                  interp.peerKeyId,
+                  {
+                    skipCache,
+                  },
+                );
+                break;
+              } catch {
+                /* try next */
+              }
+            }
+          }
+          if (!peerPubKey) continue;
+
+          for (const selfKey of selfKeys) {
+            const privKey = Buffer.from(selfKey.privKey, "base64");
+            const sharedSecret = generateSharedSecret(privKey, peerPubKey);
+            const gcmKey = sha256Concat(sharedSecret, salt, "Key");
+            const aad = generateAAD(to, from, senderKeyId, receiverKeyId, specVersion, contentType);
+            const json = tryGcmDecryptJson(message, gcmKey, nonce, aad);
+            if (json) {
+              if (selfKey.keyId !== interp.selfKeyId) {
+                base.log("vyline:e2ee", {
+                  phase: "dm-decrypt-fallback-self-key",
+                  expectedSelfKeyId: interp.selfKeyId,
+                  usedSelfKeyId: selfKey.keyId,
+                  to,
+                  from,
+                });
+              }
+              return { json };
+            }
+          }
+        }
+      } catch {
+        /* try next tuple / to candidate */
       }
-    } catch {
-      /* try next to candidate */
     }
   }
 
   throw new Error(
-    `Unsupported state or unable to authenticate data (senderKeyId=${senderKeyId}, receiverKeyId=${receiverKeyId}, to=${params.to}, from=${from}, contentType=${contentType})`,
+    `Unsupported state or unable to authenticate data (senderKeyId=${firstSenderKeyId}, receiverKeyId=${firstReceiverKeyId}, to=${params.to}, from=${from}, contentType=${contentType})`,
   );
 }
 
@@ -579,15 +643,19 @@ export async function prefetchDmPeerKeysForMessages(
 
   for (const msg of messages) {
     if (!Array.isArray(msg.chunks) || msg.chunks.length < 5) continue;
-    const senderKeyId = chunkToKeyId(msg.chunks[3]);
-    const receiverKeyId = chunkToKeyId(msg.chunks[4]);
-    if (senderKeyId == null || receiverKeyId == null) continue;
     const from = String(msg.from ?? "");
     const to = String(msg.to ?? "");
-    if (from === myMid) {
-      if (to.startsWith("u")) add(to, receiverKeyId);
-    } else if (from.startsWith("u")) {
-      add(from, senderKeyId);
+    for (let i = 0; i + 5 <= msg.chunks.length; i += 5) {
+      const senderKeyId = chunkToKeyId(msg.chunks[i + 3]);
+      const receiverKeyId = chunkToKeyId(msg.chunks[i + 4]);
+      if (senderKeyId == null || receiverKeyId == null) continue;
+      if (from === myMid) {
+        if (to.startsWith("u")) add(to, receiverKeyId);
+        // 自分の他端末向けコピーのピア公開鍵は自分の鍵 (送信端末の自分 pub)
+        add(myMid, senderKeyId);
+      } else if (from.startsWith("u")) {
+        add(from, senderKeyId);
+      }
     }
   }
 
