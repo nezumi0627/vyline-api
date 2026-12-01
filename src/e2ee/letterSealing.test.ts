@@ -74,9 +74,9 @@ function makeClient(opts: {
           return Promise.resolve({ keyId: p.keyId, keyData: opts.peerPub.keyData });
         }
         // 自分宛コピー復号時は自分の公開鍵を返す
-        const own = opts.ownServerKeys.find(
-          (k) => (k as { keyId?: number }).keyId === p.keyId,
-        ) as { keyId: number; keyData: Uint8Array } | undefined;
+        const own = opts.ownServerKeys.find((k) => (k as { keyId?: number }).keyId === p.keyId) as
+          | { keyId: number; keyData: Uint8Array }
+          | undefined;
         if (p.mid === myMid && own)
           return Promise.resolve({ keyId: own.keyId, keyData: own.keyData });
         throw new Error(`no key ${p.mid}:${p.keyId}`);
