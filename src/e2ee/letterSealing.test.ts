@@ -140,16 +140,18 @@ describe("encryptLetterSealingMessage", () => {
     expect(env.chunks[9]?.readInt32BE(0)).toBe(iphone.keyId);
   });
 
-  test("keyData が UTF-8 文字列形式でも他端末コピーを付ける", async () => {
+  test("keyData が文字列形式 (UTF-8/base64) でも他端末コピーを付ける", async () => {
     const sender = makePair(10);
     // UTF-8 として有効なバイト列の公開鍵 (thrift が文字列化するケース)
     const iphonePubUtf8 = Buffer.from("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+    const ipad = makePair(12); // base64 文字列で返るケース
     const peer = makePair(20);
     const { client } = makeClient({
       selfKeys: [sender],
       ownServerKeys: [
         { keyId: sender.keyId, keyData: sender.pubBuf },
         { keyId: 11, keyData: iphonePubUtf8.toString("utf8") },
+        { keyId: ipad.keyId, keyData: ipad.pubKey },
       ],
       peerPub: { mid: PEER_MID, keyId: peer.keyId, keyData: peer.pubBuf },
     });
@@ -159,8 +161,26 @@ describe("encryptLetterSealingMessage", () => {
       contentType: 0,
       payload: { text: "hello" },
     });
-    expect(env.chunks.length).toBe(10);
+    expect(env.chunks.length).toBe(15);
     expect(env.chunks[9]?.readInt32BE(0)).toBe(11);
+    expect(env.chunks[14]?.readInt32BE(0)).toBe(ipad.keyId);
+
+    // base64 文字列で届いた公開鍵でも、その端末は自分宛コピーを復号できる
+    const { client: ipadClient } = makeClient({
+      selfKeys: [ipad],
+      ownServerKeys: [
+        { keyId: sender.keyId, keyData: sender.pubBuf },
+        { keyId: ipad.keyId, keyData: ipad.pubBuf },
+      ],
+    });
+    const res = await decryptLetterSealingMessage(ipadClient, {
+      to: PEER_MID,
+      from: MY_MID,
+      isSelf: true,
+      chunks: env.chunks,
+      contentType: 0,
+    });
+    expect(res.json).toEqual({ text: "hello" });
   });
 
   test("他の自分端末が無ければ従来どおり 5 要素のみ", async () => {

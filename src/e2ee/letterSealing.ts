@@ -621,8 +621,14 @@ function publicKeyEntryKeyData(entry: unknown): Buffer | null {
   const o = entry as { keyData?: string | Uint8Array; "4"?: string | Uint8Array } | null;
   const raw = o?.keyData ?? o?.[4];
   if (raw == null) return null;
-  // thrift STRING 型で届くバイナリは、有効な UTF-8 のとき文字列に変換済み — 生バイトとして UTF-8 decode する (base64 ではない)
-  return typeof raw === "string" ? Buffer.from(raw, "utf8") : Buffer.from(raw);
+  if (typeof raw !== "string") return Buffer.from(raw);
+  // thrift STRING 型で届くバイナリは、有効な UTF-8 のとき文字列に変換済み。
+  // サーバー実装によっては base64 文字列で返ることもあるため、
+  // Curve25519 公開鍵の長さ (32B) になる方を選ぶ。
+  const utf8 = Buffer.from(raw, "utf8");
+  if (utf8.length === 32) return utf8;
+  const b64 = Buffer.from(raw, "base64");
+  return b64.length > 0 ? b64 : utf8;
 }
 
 function chunkToKeyId(chunk: unknown): number | null {
