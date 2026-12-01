@@ -624,11 +624,12 @@ function publicKeyEntryKeyData(entry: unknown): Buffer | null {
   if (typeof raw !== "string") return Buffer.from(raw);
   // thrift STRING 型で届くバイナリは、有効な UTF-8 のとき文字列に変換済み。
   // サーバー実装によっては base64 文字列で返ることもあるため、
-  // Curve25519 公開鍵の長さ (32B) になる方を選ぶ。
+  // Curve25519 公開鍵の長さ (32B) になる方を選ぶ。どちらも合わなければ
+  // 不正な鍵として null (その端末向けコピーは作らない)。
   const utf8 = Buffer.from(raw, "utf8");
   if (utf8.length === 32) return utf8;
   const b64 = Buffer.from(raw, "base64");
-  return b64.length > 0 ? b64 : utf8;
+  return b64.length === 32 ? b64 : null;
 }
 
 function chunkToKeyId(chunk: unknown): number | null {
