@@ -32,6 +32,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { enums } from "@vyline/line-types";
 import { Thrift } from "@vyline/line-types/thrift";
 
@@ -263,10 +264,9 @@ for (const name of Object.keys(entries)) {
 }
 const generated = `${parts.join("\n")}\n`;
 
-const TARGET = new URL(
-  "../stack/base/thrift/readwrite/struct.ts",
-  import.meta.url,
-).pathname;
+const TARGET = fileURLToPath(
+  new URL("../stack/base/thrift/readwrite/struct.ts", import.meta.url),
+);
 
 const checkMode = process.argv.includes("--check");
 
@@ -277,7 +277,7 @@ function formatWithBiome(text: string): string {
   writeFileSync(tmp, text);
   try {
     execFileSync("bun", ["x", "biome", "format", "--write", tmp], {
-      cwd: new URL("..", import.meta.url).pathname,
+      cwd: fileURLToPath(new URL("..", import.meta.url)),
       stdio: ["ignore", "ignore", "pipe"],
     });
     return readFileSync(tmp, "utf8");
