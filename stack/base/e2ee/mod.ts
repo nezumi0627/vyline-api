@@ -653,7 +653,16 @@ export class E2EE {
         isSelf ? receiverKeyId : senderKeyId,
       );
     } else {
-      const selfKey = await this.getE2EESelfKeyData(this.client.profile!.mid);
+      // グループ: 自分の送信分は envelope の senderKeyId で自己鍵をピンする。
+      // 鍵ローテ後の履歴は mid 既定の最新鍵では開かない (#88 の DM 側と同じ理由)。
+      // 呼び出し側が e2eeKeys:{mid} を復号中に一時書き換えする必要をなくすための変更。
+      let selfKey: LooseType | undefined;
+      if (_from === this.client.profile?.mid) {
+        selfKey = await this.getE2EESelfKeyDataByKeyId(senderKeyId);
+      }
+      if (!selfKey) {
+        selfKey = await this.getE2EESelfKeyData(this.client.profile!.mid);
+      }
       selfPubKey = Buffer.from(selfKey.pubKey, "base64");
       const groupK = (await this.getE2EELocalPublicKey(to, receiverKeyId)) as GroupKey;
       privK = Buffer.from(groupK.privKey, "base64");
@@ -722,6 +731,12 @@ export class E2EE {
       pubK = Buffer.from(selfKey.pubKey, "base64");
       if (_from !== this.client.profile?.mid) {
         pubK = await this.getE2EELocalPublicKey(_from, senderKeyId);
+      } else {
+        // 自分の送信分: envelope の senderKeyId で自己公開鍵をピンする (mid 既定は最新鍵)
+        const pinned = await this.getE2EESelfKeyDataByKeyId(senderKeyId);
+        if (pinned?.pubKey) {
+          pubK = Buffer.from(pinned.pubKey, "base64");
+        }
       }
     }
 
@@ -781,8 +796,14 @@ export class E2EE {
         isSelf ? receiverKeyId : senderKeyId,
       );
     } else {
-      const selfKey = await this.getE2EESelfKeyData(this.client.profile?.mid as string);
-      privK = Buffer.from(selfKey.privKey, "base64");
+      // グループ: 自分の送信分は envelope の senderKeyId で自己鍵をピンする (#88 と同じ理由)
+      let selfKey: LooseType | undefined;
+      if (_from === this.client.profile?.mid) {
+        selfKey = await this.getE2EESelfKeyDataByKeyId(senderKeyId);
+      }
+      if (!selfKey) {
+        selfKey = await this.getE2EESelfKeyData(this.client.profile?.mid as string);
+      }
       const groupK = (await this.getE2EELocalPublicKey(to, receiverKeyId)) as GroupKey;
       privK = Buffer.from(groupK.privKey, "base64");
       pubK = Buffer.from(selfKey.pubKey, "base64");
