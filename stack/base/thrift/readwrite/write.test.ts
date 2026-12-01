@@ -126,3 +126,23 @@ Deno.test("map numeric keys are coerced and round-trip", () => {
     assertEquals(parsed.data[1], { 5: "five" });
   }
 });
+
+Deno.test("a leading U+FEFF in a STRING field survives the round-trip", () => {
+  // TextDecoder strips a leading BOM by default, unlike the legacy
+  // bin.toString("utf8"); message text starting with U+FEFF must not lose it.
+  const value: NestedArray = [[11, 1, "\uFEFFhello"]] as NestedArray;
+  for (const protocol of [Protocols[3], Protocols[4]]) {
+    const bytes = writeThrift(value, "x", protocol);
+    const parsed = readThrift(bytes, protocol);
+    assertEquals(parsed.data[1], "\uFEFFhello");
+  }
+});
+
+Deno.test("I16 map keys are coerced and round-trip", () => {
+  const value: NestedArray = [[13, 1, [6, 11, { 5: "five" }]]] as NestedArray;
+  for (const protocol of [Protocols[3], Protocols[4]]) {
+    const bytes = writeThrift(value, "x", protocol);
+    const parsed = readThrift(bytes, protocol);
+    assertEquals(parsed.data[1], { 5: "five" });
+  }
+});
