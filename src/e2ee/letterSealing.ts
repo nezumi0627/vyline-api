@@ -621,7 +621,8 @@ function publicKeyEntryKeyData(entry: unknown): Buffer | null {
   const o = entry as { keyData?: string | Uint8Array; "4"?: string | Uint8Array } | null;
   const raw = o?.keyData ?? o?.[4];
   if (raw == null) return null;
-  return typeof raw === "string" ? Buffer.from(raw, "base64") : Buffer.from(raw);
+  // thrift STRING 型で届くバイナリは、有効な UTF-8 のとき文字列に変換済み — 生バイトとして UTF-8 decode する (base64 ではない)
+  return typeof raw === "string" ? Buffer.from(raw, "utf8") : Buffer.from(raw);
 }
 
 function chunkToKeyId(chunk: unknown): number | null {
