@@ -186,8 +186,8 @@ async function listLocalSelfKeyMaterials(client: AnyClient): Promise<SelfKeyData
   }
   try {
     for (const sk of await base.talk.getE2EEPublicKeys()) {
-      const id = Number((sk as { keyId?: number }).keyId);
-      if (Number.isFinite(id)) ids.add(id);
+      const id = publicKeyEntryKeyId(sk);
+      if (id != null) ids.add(id);
     }
   } catch {
     /* ignore */
@@ -389,10 +389,9 @@ export async function encryptLetterSealingMessage(
     try {
       const ownKeys = (await asBase(client).talk.getE2EEPublicKeys()) ?? [];
       for (const k of ownKeys) {
-        const kid = Number((k as { keyId?: number }).keyId);
-        const raw = (k as unknown as { keyData?: string | Uint8Array }).keyData;
-        if (!Number.isFinite(kid) || kid === senderKeyId || !raw) continue;
-        const devicePub = typeof raw === "string" ? Buffer.from(raw, "base64") : Buffer.from(raw);
+        const kid = publicKeyEntryKeyId(k);
+        const devicePub = publicKeyEntryKeyData(k);
+        if (kid == null || kid === senderKeyId || !devicePub) continue;
         const selfSalt = randomBytes(16);
         const selfSecret = generateSharedSecret(privKey, devicePub);
         const selfGcmKey = sha256Concat(selfSecret, selfSalt, "Key");
@@ -609,6 +608,20 @@ function rememberPeerPub(base: BaseClient, mid: string, keyId: number, buf: Buff
     peerPubMemByClient.set(base, peerMem);
   }
   peerMem.set(`${mid}:${keyId}`, buf);
+}
+
+/** getE2EEPublicKeys の要素は named field か数値 field ("2"=keyId, "4"=keyData) で来る */
+function publicKeyEntryKeyId(entry: unknown): number | null {
+  const o = entry as { keyId?: number | string; "2"?: number | string } | null;
+  const id = Number(o?.keyId ?? o?.[2]);
+  return Number.isFinite(id) ? id : null;
+}
+
+function publicKeyEntryKeyData(entry: unknown): Buffer | null {
+  const o = entry as { keyData?: string | Uint8Array; "4"?: string | Uint8Array } | null;
+  const raw = o?.keyData ?? o?.[4];
+  if (raw == null) return null;
+  return typeof raw === "string" ? Buffer.from(raw, "base64") : Buffer.from(raw);
 }
 
 function chunkToKeyId(chunk: unknown): number | null {

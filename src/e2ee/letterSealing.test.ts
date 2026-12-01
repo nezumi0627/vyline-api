@@ -23,7 +23,7 @@ function makePair(keyId: number): KeyMaterial & { privBuf: Buffer; pubBuf: Buffe
 function makeClient(opts: {
   myMid?: string;
   selfKeys: KeyMaterial[]; // keyId -> SelfKeyData として storage に入れる
-  ownServerKeys: { keyId: number; keyData: Uint8Array }[]; // getE2EEPublicKeys
+  ownServerKeys: unknown[]; // getE2EEPublicKeys の戻り値 (named or 数値 field)
   peerPub?: { mid: string; keyId: number; keyData: Uint8Array }; // getE2EEPublicKey
 }) {
   const myMid = opts.myMid ?? MY_MID;
@@ -67,16 +67,16 @@ function makeClient(opts: {
       },
       getE2EEPublicKeys() {
         calls.getE2EEPublicKeys++;
-        return Promise.resolve(
-          opts.ownServerKeys.map((k) => ({ keyId: k.keyId, keyData: k.keyData })),
-        );
+        return Promise.resolve(opts.ownServerKeys);
       },
       getE2EEPublicKey(p: { mid: string; keyId: number }) {
         if (opts.peerPub && p.mid === opts.peerPub.mid && p.keyId === opts.peerPub.keyId) {
           return Promise.resolve({ keyId: p.keyId, keyData: opts.peerPub.keyData });
         }
         // 自分宛コピー復号時は自分の公開鍵を返す
-        const own = opts.ownServerKeys.find((k) => k.keyId === p.keyId);
+        const own = opts.ownServerKeys.find(
+          (k) => (k as { keyId?: number }).keyId === p.keyId,
+        ) as { keyId: number; keyData: Uint8Array } | undefined;
         if (p.mid === myMid && own)
           return Promise.resolve({ keyId: own.keyId, keyData: own.keyData });
         throw new Error(`no key ${p.mid}:${p.keyId}`);
@@ -114,6 +114,29 @@ describe("encryptLetterSealingMessage", () => {
     expect(env.chunks.length).toBe(10);
     // tuple2: senderKeyId = 送信端末, receiverKeyId = iPhone の keyId
     expect(env.chunks[8]?.readInt32BE(0)).toBe(sender.keyId);
+    expect(env.chunks[9]?.readInt32BE(0)).toBe(iphone.keyId);
+  });
+
+  test("getE2EEPublicKeys が数値 field でも他端末コピーを付ける", async () => {
+    const sender = makePair(10);
+    const iphone = makePair(11);
+    const peer = makePair(20);
+    const { client } = makeClient({
+      selfKeys: [sender],
+      // thrift 数値 field 形式 ("2"=keyId, "4"=keyData)
+      ownServerKeys: [
+        { 2: sender.keyId, 4: sender.pubBuf },
+        { 2: iphone.keyId, 4: iphone.pubBuf },
+      ],
+      peerPub: { mid: PEER_MID, keyId: peer.keyId, keyData: peer.pubBuf },
+    });
+    const env = await encryptLetterSealingMessage(client, {
+      to: PEER_MID,
+      from: MY_MID,
+      contentType: 0,
+      payload: { text: "hello" },
+    });
+    expect(env.chunks.length).toBe(10);
     expect(env.chunks[9]?.readInt32BE(0)).toBe(iphone.keyId);
   });
 
