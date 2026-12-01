@@ -1,10 +1,31 @@
+/**
+ * struct.ts — LINETypes → thrift NestedArray 変換テーブル (手書き)
+ *
+ * LINE の thrift IDL はこのリポジトリに存在せず、フィールド ID と wire 型の
+ * 正本はこのファイル自身である。`@vyline/line-types` は TypeScript の型だけ
+ * で thrift のメタデータを持たないため codegen は成立しない (生成元がない)。
+ * 代わりに型システムがフィールド名の同期を強制する: 各関数は
+ * `PartialDeep<LINETypes.X>` を受け取るので、line-types 側でフィールドが
+ * 改名・削除されると typecheck が落ちる。手動同期が必要なのは field id と
+ * wire type のみで、LINE Desktop の観測で更新する。
+ *
+ * 関数は 3 系統:
+ *   - `SomeStruct(param)` … struct 変換。`[ftype, fid, value]` の配列を返す。
+ *     param が undefined なら [] を返し、呼び出し側でフィールド省略になる。
+ *   - `someMethod_args(param)` … RPC メソッドの引数 struct 変換。
+ *   - `SomeEnum(param)` … enum 変換。string 名なら enums 表から番号に解決する。
+ *
+ * ftype は thrift type id: 2=BOOL 3=BYTE 4=DOUBLE 6=I16 8=I32 10=I64
+ * 11=STRING 12=STRUCT 13=MAP 14=SET 15=LIST。MAP は [keyType, valueType,
+ * payload]、LIST/SET は [elemType, payload] のタプルを value に持つ。
+ */
 import * as LINETypes from "@vyline/line-types";
 import { type NestedArray } from "../mod.js";
-function map(
-  call: ((v: any) => NestedArray) | ((v: any) => number),
-  value: any,
-): Record<keyof any, NestedArray | number> {
-  const tMap: Record<keyof any, NestedArray | number> = {};
+function map<V extends NestedArray | number | undefined>(
+  call: (v: any) => V,
+  value: Record<string, any>,
+): Record<string, V> {
+  const tMap: Record<string, V> = {};
   for (const key in value) {
     const e = value[key];
     tMap[key] = call(e);

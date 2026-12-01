@@ -25,7 +25,6 @@ export const genHeader = {
 
 export const Protocols = {
   4: thrift.TCompactProtocol,
-  //4: TMoreCompactProtocol,
   3: thrift.TBinaryProtocol,
 };
 
