@@ -44,6 +44,7 @@ function coerceMapKey(keyType: number, key: string): string | number {
   switch (keyType) {
     case Thrift.Type.I32:
     case Thrift.Type.I64:
+    case Thrift.Type.I16:
     case Thrift.Type.DOUBLE:
     case Thrift.Type.BYTE:
       return Number(key);
