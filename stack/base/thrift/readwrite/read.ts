@@ -8,7 +8,10 @@ import type { ParsedThrift } from "./declares.ts";
 // 共有デコーダ。fatal: true で不正な UTF-8 を例外にし、STRING フィールドが
 // テキストかバイナリかを 1 回のデコードで判定する (decode してから
 // bin.toString() でもう一度デコードする二重デコードを避ける)。
-const utf8Decoder = new TextDecoder("utf-8", { fatal: true });
+// ignoreBOM: true — TextDecoder は既定で先頭の U+FEFF を BOM として除去するが、
+// 従来の bin.toString("utf8") は保持していたので、メッセージ本文先頭の
+// U+FEFF を失わないよう明示的に保持する。
+const utf8Decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 function decodeString(bin: Buffer): string | Buffer {
   try {
