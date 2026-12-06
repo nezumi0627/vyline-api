@@ -783,6 +783,19 @@ export class TalkService implements BaseService {
     );
   }
 
+  /** Returns E2EE identity wrapping parameters; never log or persist the response. */
+  public async getEncryptedIdentityV3(): Promise<
+    LINETypes.getEncryptedIdentityV3_result["success"]
+  > {
+    return await this.client.request.request(
+      [],
+      "getEncryptedIdentityV3",
+      this.protocolType,
+      false,
+      this.requestPath,
+    );
+  }
+
   async registerE2EEPublicKey(
     ...param: Parameters<typeof LINEStruct.registerE2EEPublicKey_args>
   ): Promise<LINETypes.registerE2EEPublicKey_result["success"]> {

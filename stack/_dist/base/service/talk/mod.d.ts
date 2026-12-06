@@ -125,6 +125,8 @@ export declare class TalkService implements BaseService {
     rejectChatInvitation(...param: Parameters<typeof LINEStruct.rejectChatInvitation_args>): Promise<LINETypes.rejectChatInvitation_result["success"]>;
     getE2EEPublicKey(...param: Parameters<typeof LINEStruct.getE2EEPublicKey_args>): Promise<LINETypes.getE2EEPublicKey_result["success"]>;
     getE2EEPublicKeys(): Promise<LINETypes.getE2EEPublicKeys_result["success"]>;
+    /** Returns E2EE identity wrapping parameters; never log or persist the response. */
+    getEncryptedIdentityV3(): Promise<LINETypes.getEncryptedIdentityV3_result["success"]>;
     registerE2EEPublicKey(...param: Parameters<typeof LINEStruct.registerE2EEPublicKey_args>): Promise<LINETypes.registerE2EEPublicKey_result["success"]>;
     registerE2EEGroupKey(...param: Parameters<typeof LINEStruct.registerE2EEGroupKey_args>): Promise<LINETypes.registerE2EEGroupKey_result["success"]>;
     getE2EEGroupSharedKey(...param: Parameters<typeof LINEStruct.getE2EEGroupSharedKey_args>): Promise<LINETypes.getE2EEGroupSharedKey_result["success"]>;
