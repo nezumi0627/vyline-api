@@ -409,6 +409,13 @@ export const RPC_DICTIONARY: readonly RpcEntry[] = [
     category: "e2ee",
   },
   {
+    canonicalName: "getEncryptedIdentityV3",
+    desktopEvidence: ["TalkService_getEncryptedIdentityV3_result"],
+    path: "/S4",
+    stackApi: "base.talk.getEncryptedIdentityV3",
+    category: "e2ee",
+  },
+  {
     canonicalName: "getLastE2EEGroupSharedKey",
     desktopEvidence: ["TalkService_getLastE2EEGroupSharedKey_pargs"],
     path: "/S4",
