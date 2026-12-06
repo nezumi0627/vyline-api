@@ -709,7 +709,12 @@ export class E2EE {
     const toType = messageObj.toType;
     const metadata = messageObj.contentMetadata;
     const specVersion = metadata.e2eeVersion || "2";
-    const contentType = messageObj.contentType;
+    // 文字列で来た場合は数値へ正規化する (DataMessage と同じ)。AAD は暗号化側が
+    // 数値 15 で生成しており、文字列のままだと getIntBytes で 0 になり一致しない。
+    const contentType =
+      typeof messageObj.contentType === "string"
+        ? LINETypes.enums.ContentType[messageObj.contentType]
+        : messageObj.contentType;
     const chunks = messageObj.chunks.map((chunk) =>
       typeof chunk === "string" ? Buffer.from(chunk, "utf-8") : chunk,
     );
@@ -719,24 +724,41 @@ export class E2EE {
     this.e2eeLog("decryptE2EELocationMessageSenderKeyId", senderKeyId);
     this.e2eeLog("decryptE2EELocationMessageReceiverKeyId", receiverKeyId);
 
-    const selfKey = await this.getE2EESelfKeyData(this.client.profile?.mid as string);
-    let privK = Buffer.from(selfKey.privKey, "base64");
+    // mid 既定の自己鍵は、グループ送信分では senderKeyId のピンで代替できる。
+    // 履歴鍵が keyId 別にしか保存されていない状態 (デスクトップ鍵インポート直後
+    // など) では既定鍵を解決できないことがあるため、ここでは失敗を許容し、
+    // 本当に必要な経路でのみ従来どおり NoE2EEKey で失敗させる。
+    let selfKey: LooseType | undefined;
+    try {
+      selfKey = await this.getE2EESelfKeyData(this.client.profile?.mid as string);
+    } catch {
+      selfKey = undefined;
+    }
+    let privK: Buffer;
     let pubK: LooseType;
 
     if (toType === LINETypes.enums.MIDType.USER || toType === "USER") {
+      if (!selfKey) {
+        selfKey = await this.getE2EESelfKeyData(this.client.profile?.mid as string);
+      }
+      privK = Buffer.from(selfKey.privKey, "base64");
       pubK = await this.getE2EELocalPublicKey(to, isSelf ? receiverKeyId : senderKeyId);
     } else {
       const groupK = (await this.getE2EELocalPublicKey(to, receiverKeyId)) as GroupKey;
       privK = Buffer.from(groupK.privKey, "base64");
-      pubK = Buffer.from(selfKey.pubKey, "base64");
       if (_from !== this.client.profile?.mid) {
         pubK = await this.getE2EELocalPublicKey(_from, senderKeyId);
       } else {
         // 自分の送信分: envelope の senderKeyId で自己公開鍵をピンする (mid 既定は最新鍵)
         const pinned = await this.getE2EESelfKeyDataByKeyId(senderKeyId);
-        if (pinned?.pubKey) {
-          pubK = Buffer.from(pinned.pubKey, "base64");
+        const selfPubKey = pinned?.pubKey ?? selfKey?.pubKey;
+        if (!selfPubKey) {
+          throw new InternalError(
+            "NoE2EEKey",
+            "E2EE Key has not been saved, try register `saveE2EESelfKeyDataByKeyId` or use E2EE Login",
+          );
         }
+        pubK = Buffer.from(selfPubKey, "base64");
       }
     }
 
