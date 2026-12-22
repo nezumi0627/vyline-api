@@ -90,14 +90,14 @@ Deno.test("EAS2 rejects truncated, reserved, excessive or impossible frame layou
 
 Deno.test("EAS2 preserves actual 20ms codec audio through native single and paired layouts", async () => {
   const codec = await opusCodecFactory();
-  const encoder = codec.newEncoder({
+  const encoder = await codec.newEncoder({
     sampleRate: 48000,
     channels: 1,
     frameDurationMs: 20,
     vbr: false,
   });
-  const original = codec.newDecoder({ sampleRate: 48000, channels: 1 });
-  const native = codec.newDecoder({ sampleRate: 48000, channels: 1 });
+  const original = await codec.newDecoder({ sampleRate: 48000, channels: 1 });
+  const native = await codec.newDecoder({ sampleRate: 48000, channels: 1 });
   try {
     for (let index = 0; index < 50; index++) {
       const samples = Int16Array.from({ length: 960 }, (_, i) =>

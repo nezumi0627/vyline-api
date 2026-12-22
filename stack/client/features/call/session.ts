@@ -112,8 +112,8 @@ export class CallSession extends TypedEventEmitter<CallSessionEvents> {
   #route?: LINETypes.CallRoute | LINETypes.GroupCallRoute;
   #transport: CallTransport;
   #codecs: CodecFactory;
-  #encoder?: AudioEncoder;
-  #decoder?: AudioDecoder;
+  #encoder?: Promise<AudioEncoder>;
+  #decoder?: Promise<AudioDecoder>;
   #sendAbort?: AbortController;
   #receiveSink?: AudioSink;
   #endTask?: Promise<void>;
@@ -317,11 +317,13 @@ export class CallSession extends TypedEventEmitter<CallSessionEvents> {
       ? mergeSignals(opts.signal, this.#sendAbort.signal)
       : this.#sendAbort.signal;
     const audioProfile = this.#transport.audioProfile;
-    const enc = (this.#encoder ??= this.#codecs.newEncoder({
-      sampleRate: 48000,
-      channels: 1,
-      ...audioProfile,
-    }));
+    this.#encoder ??= Promise.resolve(
+      this.#codecs.newEncoder({ sampleRate: 48000, channels: 1, ...audioProfile }),
+    );
+    const enc = await this.#encoder.catch((e) => {
+      this.#encoder = undefined; // 次の呼び出しで作り直せるようにする
+      throw e;
+    });
     const targetFrameSamples = audioProfile?.frameDurationMs
       ? Math.floor((48000 * audioProfile.frameDurationMs) / 1000)
       : 0;
@@ -389,10 +391,11 @@ export class CallSession extends TypedEventEmitter<CallSessionEvents> {
       yield* this.#receivedGroup();
       return;
     }
-    const dec = (this.#decoder ??= this.#codecs.newDecoder({
-      sampleRate: 48000,
-      channels: 1,
-    }));
+    this.#decoder ??= Promise.resolve(this.#codecs.newDecoder({ sampleRate: 48000, channels: 1 }));
+    const dec = await this.#decoder.catch((e) => {
+      this.#decoder = undefined;
+      throw e;
+    });
     for await (const packet of this.#transport.receive()) {
       try {
         const frame = dec.decode(packet);
@@ -411,7 +414,7 @@ export class CallSession extends TypedEventEmitter<CallSessionEvents> {
       for await (const packet of this.#transport.receiveAudio!()) {
         if (this.#state !== "in-call") break;
         if (this.#participants && !this.#groupAudioSources.has(packet.ssrc)) continue;
-        mixer.push(packet, performance.now());
+        await mixer.push(packet, performance.now());
       }
     })()
       .catch((e) => {
@@ -446,10 +449,10 @@ export class CallSession extends TypedEventEmitter<CallSessionEvents> {
       this.#setState("ending");
       this.#sendAbort?.abort();
       await this.#closeTransport();
-      this.#encoder?.close?.();
+      (await this.#encoder?.catch(() => undefined))?.close?.();
       this.#localVideoEnabled = false;
       this.#remoteVideoEnabled = false;
-      this.#decoder?.close?.();
+      (await this.#decoder?.catch(() => undefined))?.close?.();
       this.#groupMixer?.close();
       this.#groupAudioSources.clear();
       this.#groupVideoReady.clear();

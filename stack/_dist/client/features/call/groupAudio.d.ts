@@ -12,7 +12,8 @@ export declare class GroupAudioMixer {
     #private;
     private readonly codecs;
     constructor(codecs: CodecFactory);
-    push(packet: CallAudioPacket, now: number): void;
+    /** 前の push が終わってから次を呼ぶこと (話者ごとのデコーダーの作成を待つため) */
+    push(packet: CallAudioPacket, now: number): Promise<void>;
     read(now: number): PcmFrame | undefined;
     remove(ssrc: number): void;
     close(): void;

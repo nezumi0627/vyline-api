@@ -53,7 +53,7 @@ function recordingTransport(): CallTransport & { sent: Uint8Array[]; closed: boo
   };
 }
 
-function passthroughCodecs(): CodecFactory {
+function passthroughCodecs() {
   // 1 PCM frame → 1 fake packet that just encodes sample count + first sample
   return {
     newEncoder(): AudioEncoder {
@@ -78,7 +78,7 @@ function passthroughCodecs(): CodecFactory {
         },
       };
     },
-  };
+  } satisfies CodecFactory;
 }
 
 function codecsWithOneBadPacket(): CodecFactory {
@@ -543,6 +543,50 @@ test("CallSession.sendStream follows a transport 40ms voice profile", async () =
   assertEquals(encoderOptions?.bandwidth, "fullband");
   assertEquals(encoderOptions?.signal, "voice");
   assertEquals(encoderOptions?.vbr, false);
+});
+
+test("CallSession.end closes codecs that are still being created", async () => {
+  const closed: string[] = [];
+  const codecs: CodecFactory = {
+    async newEncoder() {
+      await Bun.sleep(10);
+      return { encode: () => null, close: () => void closed.push("encoder") };
+    },
+    async newDecoder() {
+      await Bun.sleep(10);
+      return { decode: () => null, close: () => void closed.push("decoder") };
+    },
+  };
+  const transport = recordingTransport();
+  const session = new CallSession(fakeClient().client, { to: "u-p", transport, codecs });
+  await session.start();
+  const sending = session.sendStream(
+    bufferSource({ samples: new Int16Array(960), sampleRate: 48000 }),
+  );
+  const receiving = session.receiveInto(bufferSink());
+  await session.end();
+  await Promise.all([sending, receiving]);
+  assertEquals(closed, ["encoder", "decoder"]);
+  assertEquals(transport.sent.length, 0);
+});
+
+test("CallSession retries codec creation after a failure", async () => {
+  let calls = 0;
+  const codecs: CodecFactory = {
+    async newEncoder() {
+      if (++calls === 1) throw new Error("no memory");
+      return { encode: () => new Uint8Array([1]) };
+    },
+    newDecoder: passthroughCodecs().newDecoder,
+  };
+  const transport = recordingTransport();
+  const session = new CallSession(fakeClient().client, { to: "u-p", transport, codecs });
+  await session.start();
+  const source = () => bufferSource({ samples: new Int16Array(960), sampleRate: 48000 });
+  await assertRejects(() => session.sendStream(source()), Error, "no memory");
+  await session.sendStream(source());
+  assertEquals(transport.sent.length, 1);
+  await session.end();
 });
 
 test("CallSession.sendStream rejects when not in-call", async () => {

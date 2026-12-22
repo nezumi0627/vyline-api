@@ -72,11 +72,11 @@ export interface CodecFactory {
         bandwidth?: "narrowband" | "mediumband" | "wideband" | "superwideband" | "fullband";
         signal?: "auto" | "voice" | "music";
         vbr?: boolean;
-    }): AudioEncoder;
+    }): AudioEncoder | Promise<AudioEncoder>;
     newDecoder(opts: {
         sampleRate: number;
         channels: number;
-    }): AudioDecoder;
+    }): AudioDecoder | Promise<AudioDecoder>;
 }
 export declare const defaultCodecFactory: CodecFactory;
 /** Minimal 16-bit PCM WAV decoder. Throws on compressed formats. */

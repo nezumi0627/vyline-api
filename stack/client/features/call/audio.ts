@@ -188,8 +188,11 @@ export interface CodecFactory {
     bandwidth?: "narrowband" | "mediumband" | "wideband" | "superwideband" | "fullband";
     signal?: "auto" | "voice" | "music";
     vbr?: boolean;
-  }): AudioEncoder;
-  newDecoder(opts: { sampleRate: number; channels: number }): AudioDecoder;
+  }): AudioEncoder | Promise<AudioEncoder>;
+  newDecoder(opts: {
+    sampleRate: number;
+    channels: number;
+  }): AudioDecoder | Promise<AudioDecoder>;
 }
 
 export const defaultCodecFactory: CodecFactory = {

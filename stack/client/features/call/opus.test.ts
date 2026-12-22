@@ -3,8 +3,8 @@ import { opusCodecFactory } from "./opus.ts";
 
 Deno.test("opusCodecFactory: encodes + decodes a 20ms 48kHz mono frame", async () => {
   const factory = await opusCodecFactory();
-  const enc = factory.newEncoder({ sampleRate: 48000, channels: 1 });
-  const dec = factory.newDecoder({ sampleRate: 48000, channels: 1 });
+  const enc = await factory.newEncoder({ sampleRate: 48000, channels: 1 });
+  const dec = await factory.newDecoder({ sampleRate: 48000, channels: 1 });
 
   const pcm = new Int16Array(960); // 20ms @ 48kHz
   for (let i = 0; i < pcm.length; i++) {
@@ -41,7 +41,7 @@ Deno.test("opusCodecFactory: encodes + decodes a 20ms 48kHz mono frame", async (
 
 Deno.test("opusCodecFactory.newEncoder.encode returns null on partial frame", async () => {
   const factory = await opusCodecFactory();
-  const enc = factory.newEncoder({ sampleRate: 48000, channels: 1 });
+  const enc = await factory.newEncoder({ sampleRate: 48000, channels: 1 });
   const partial = new Int16Array(100);
   const r = enc.encode({ samples: partial, sampleRate: 48000, channels: 1 });
   assertEquals(r, null);
@@ -50,12 +50,12 @@ Deno.test("opusCodecFactory.newEncoder.encode returns null on partial frame", as
 
 Deno.test("opusCodecFactory: encodes 10ms mono frames", async () => {
   const factory = await opusCodecFactory();
-  const enc = factory.newEncoder({
+  const enc = await factory.newEncoder({
     sampleRate: 48000,
     channels: 1,
     frameDurationMs: 10,
   });
-  const dec = factory.newDecoder({ sampleRate: 48000, channels: 1 });
+  const dec = await factory.newDecoder({ sampleRate: 48000, channels: 1 });
 
   const pcm = new Int16Array(480); // 10ms @ 48kHz
   for (let i = 0; i < pcm.length; i++) {
@@ -74,7 +74,7 @@ Deno.test("opusCodecFactory: encodes 10ms mono frames", async () => {
 
 Deno.test("opusCodecFactory: can force narrowband SILK 10ms packets", async () => {
   const factory = await opusCodecFactory();
-  const enc = factory.newEncoder({
+  const enc = await factory.newEncoder({
     sampleRate: 48000,
     channels: 1,
     frameDurationMs: 10,
@@ -95,7 +95,7 @@ Deno.test("opusCodecFactory: can force narrowband SILK 10ms packets", async () =
 
 Deno.test("opusCodecFactory: can force CBR voice packets", async () => {
   const factory = await opusCodecFactory();
-  const enc = factory.newEncoder({
+  const enc = await factory.newEncoder({
     sampleRate: 48000,
     channels: 1,
     frameDurationMs: 40,
@@ -119,8 +119,8 @@ Deno.test("opusCodecFactory: can force CBR voice packets", async () => {
 
 Deno.test("opusCodecFactory: uses all interleaved stereo samples", async () => {
   const factory = await opusCodecFactory();
-  const enc = factory.newEncoder({ sampleRate: 48000, channels: 2 });
-  const dec = factory.newDecoder({ sampleRate: 48000, channels: 2 });
+  const enc = await factory.newEncoder({ sampleRate: 48000, channels: 2 });
+  const dec = await factory.newDecoder({ sampleRate: 48000, channels: 2 });
 
   const pcm = new Int16Array(960 * 2);
   for (let i = 0; i < 960; i++) {
@@ -135,5 +135,14 @@ Deno.test("opusCodecFactory: uses all interleaved stereo samples", async () => {
   assertEquals(frame.samples.length, 960 * 2);
 
   enc.close?.();
+  dec.close?.();
+});
+
+Deno.test("opusCodecFactory: conceals an empty packet and decodes 120ms packets whole", async () => {
+  const factory = await opusCodecFactory();
+  const dec = await factory.newDecoder({ sampleRate: 48000, channels: 1 });
+  const samples = (packet: number[]) => dec.decode(new Uint8Array(packet))?.samples.length;
+  assertEquals(samples([]), 2880);
+  assertEquals(samples([0xfb, 6, ...Array(12).fill(0)]), 5760); // 20 ms x 6
   dec.close?.();
 });

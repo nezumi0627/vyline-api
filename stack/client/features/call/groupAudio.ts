@@ -24,7 +24,8 @@ export class GroupAudioMixer {
   #closed = false;
   constructor(private readonly codecs: CodecFactory) {}
 
-  push(packet: CallAudioPacket, now: number): void {
+  /** 前の push が終わってから次を呼ぶこと (話者ごとのデコーダーの作成を待つため) */
+  async push(packet: CallAudioPacket, now: number): Promise<void> {
     if (
       this.#closed ||
       !Number.isFinite(now) ||
@@ -45,8 +46,13 @@ export class GroupAudioMixer {
     if (source && ((packet.timestamp - source.timestamp) | 0) <= 0) return;
     if (!source) {
       if (this.#sources.size >= 30) return;
+      const decoder = await this.codecs.newDecoder({ sampleRate: 48000, channels: 1 });
+      if (this.#closed) {
+        decoder.close?.();
+        return;
+      }
       source = {
-        decoder: this.codecs.newDecoder({ sampleRate: 48000, channels: 1 }),
+        decoder,
         timestamp: packet.timestamp,
         at: nowSample + 2880,
         seenAt: now,
