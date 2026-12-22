@@ -61,17 +61,13 @@
     "@vyline/loose-types": "workspace:*",
     "curve25519-js": "^0.0.4",
     "node-bignumber": "^1.2.2",
-    "node-int64": "^0.4.0",
     "opusscript": "^0.1.1",
-    "thrift": "^0.23.0",
     "tweetnacl": "^1.0.3"
   },
   "devDependencies": {
     "@biomejs/biome": "^1.9.4",
     "@types/bun": "latest",
-    "@types/node": "^22.15.0",
-    "@types/node-int64": "^0.4.32",
-    "@types/thrift": "^0.10.17",
+    "@types/node": "^26.0.0",
     "typescript": "^5.8.3"
   }
 }
