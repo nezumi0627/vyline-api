@@ -1,15 +1,14 @@
 # @vyline/protocol (vyline-api)
 
+> [!IMPORTANT]
+> このリポジトリは [nezumi0627/vyline](https://github.com/nezumi0627/vyline) の `protocol` パッケージに移りました。Issue と PR はそちらへお願いします。
+
 [nezumi0627/vyline](https://github.com/nezumi0627/vyline) モノレポの `packages/protocol` から切り出された LINE プロトコルパッケージ。identity / E2EE を追従しつつ、セッションは副端末で公式 Desktop と併存できる。
 
 - **既定**: `IOSIPAD`（公式 `DESKTOPWIN` と同時ログイン可）
 - **オプトイン**: `VYLINE_DEVICE=DESKTOPWIN` で Desktop 関数レベル完全エミュ（公式を蹴る）
 
 同時ログイン調査: [vyline モノレポ docs/analysis/dual-login-desktop.md](https://github.com/nezumi0627/vyline/blob/main/docs/analysis/dual-login-desktop.md)
-
-> [!NOTE]
-> 本リポジトリ単体では workspace 依存 (`@vyline/line-types` / `@vyline/loose-types`) を解決できません。
-> typecheck / lint / build は「[ローカル開発](#ローカル開発)」の手順でワークスペースを組み立ててから実行してください。
 
 ---
 
@@ -151,38 +150,6 @@ Host: legy-jp.line-apps.com
 4. **RPC パスが変わった**
    - `LINE.exe` で strings 検索 → `patchTransport.ts` / `patchLogin.ts` を更新
    - 結果を vyline モノレポの `docs/analysis/<feature>.md` に記録する
-
----
-
-## ローカル開発
-
-CI (.github/workflows/ci.yml) と同じ手順で、兄弟パッケージを並べたワークスペースを組み立てる:
-
-```powershell
-# 1) 本リポジトリと vyline モノレポの兄弟パッケージを並べる
-git clone https://github.com/nezumi0627/vyline-api.git
-cd ..
-mkdir ws ; cd ws
-git clone https://github.com/nezumi0627/vyline-api.git packages/protocol
-git clone --depth 1 --filter=blob:none --sparse https://github.com/nezumi0627/vyline.git monorepo
-cd monorepo
-git sparse-checkout set Vyline/packages/line-types Vyline/packages/loose-types
-cd ..
-move monorepo\Vyline\packages\line-types packages\line-types
-move monorepo\Vyline\packages\loose-types packages\loose-types
-
-# 2) ルート package.json を作成して bun install
-echo {"name":"ws","private":true,"workspaces":["packages/*"]} > package.json
-bun install
-
-# 3) 検証
-cd packages/protocol
-bun run typecheck
-bun run lint
-bun run build
-```
-
-依存: 内部 `stack/`（Thrift RPC）、workspace 兄弟パッケージ `@vyline/line-types` / `@vyline/loose-types`（型）。vyline モノレポ backend は workspace 経由で `@vyline/protocol` を利用する。
 
 ---
 
