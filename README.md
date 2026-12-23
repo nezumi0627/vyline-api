@@ -1,5 +1,9 @@
 # @vyline/protocol (vyline-api)
 
+> [!IMPORTANT]
+> このリポジトリはアーカイブされました。開発は [nezumi0627/vyline](https://github.com/nezumi0627/vyline) の `packages/protocol` に移行しました。
+
+
 [nezumi0627/vyline](https://github.com/nezumi0627/vyline) モノレポの `packages/protocol` から切り出された LINE プロトコルパッケージ。identity / E2EE を追従しつつ、セッションは副端末で公式 Desktop と併存できる。
 
 - **既定**: `IOSIPAD`（公式 `DESKTOPWIN` と同時ログイン可）
